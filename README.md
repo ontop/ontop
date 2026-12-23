@@ -28,6 +28,15 @@ using Maven.  Currently, we use Maven 3.6+ and Java 11 to build the
 project.
 
 
+Database support
+--------------------
+
+The `version5` branch includes Apache IoTDB table-model support. See
+[IoTDB configuration](documentation/iotdb.md) for the JDBC URL, driver and
+Java requirements, and supported-function boundaries.
+The connector targets IoTDB's table model; use `sql_dialect=table` in the JDBC
+URL. The 2.0.12 JDBC driver requires Java 17 at runtime.
+
 Links
 --------------------
 

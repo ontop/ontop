@@ -692,7 +692,7 @@ jobs:
 
   # The IoTDB 2.0.12 JDBC driver requires Java 17.
   run-iotdb:
-    needs: run-tdengine
+    needs: build-run-non-docker-tests
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -709,7 +709,7 @@ jobs:
           java-version: ${{ matrix.jdk }}
           cache: maven
       - name: Set maven opts
-        run: set MAVEN_OPTS="-Xms6000m -Xmx8000m"
+        run: echo "MAVEN_OPTS=-Xms6000m -Xmx8000m" >> "$GITHUB_ENV"
       - name: Cache Maven dependencies
         uses: actions/cache@v3
         with:

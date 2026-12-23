@@ -584,13 +584,6 @@
             <version>3.5.3</version>
             <scope>test</scope>
         </dependency>
-        <!-- The IoTDB 2.0.12 JDBC driver requires Java 17 at runtime. -->
-        <dependency>
-            <groupId>org.apache.iotdb</groupId>
-            <artifactId>iotdb-jdbc</artifactId>
-            <version>2.0.12</version>
-            <scope>test</scope>
-        </dependency>
     </dependencies>
 
     <repositories>
@@ -605,8 +598,9 @@
     </repositories>
 
     <profiles>
-        <!-- IoTDB JDBC requires libthrift 0.24.0, whereas hive-jdbc brings 0.9.3.
-             Keep the Thrift upgrade scoped to the IoTDB lightweight test job. -->
+        <!-- IoTDB JDBC 2.0.12 requires Java 17 and libthrift 0.24.0, whereas
+             hive-jdbc brings libthrift 0.9.3. Keep the driver and Thrift upgrade
+             together and scoped to the IoTDB lightweight test job. -->
         <profile>
             <id>iotdb</id>
             <dependencyManagement>
@@ -619,6 +613,12 @@
                 </dependencies>
             </dependencyManagement>
             <dependencies>
+                <dependency>
+                    <groupId>org.apache.iotdb</groupId>
+                    <artifactId>iotdb-jdbc</artifactId>
+                    <version>2.0.12</version>
+                    <scope>test</scope>
+                </dependency>
                 <dependency>
                     <groupId>org.apache.thrift</groupId>
                     <artifactId>libthrift</artifactId>

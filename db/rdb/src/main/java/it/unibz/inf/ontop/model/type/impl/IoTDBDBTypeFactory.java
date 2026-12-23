@@ -21,6 +21,7 @@ public class IoTDBDBTypeFactory extends DefaultSQLDBTypeFactory {
 	protected static Map<String, DBTermType> createIoTDBTypeMap(TermType rootTermType, TypeFactory typeFactory) {
 		TermTypeAncestry rootAncestry = rootTermType.getAncestry();
 		Map<String, DBTermType> map = createDefaultSQLTypeMap(rootTermType, typeFactory);
+		RDFDatatype xsdDecimal = typeFactory.getXsdDecimalDatatype();
 
 		map.put(INT32_STR, new NumberDBTermType(INT32_STR, rootAncestry,
 				typeFactory.getXsdIntegerDatatype(), DBTermType.Category.INTEGER));
@@ -30,6 +31,11 @@ public class IoTDBDBTypeFactory extends DefaultSQLDBTypeFactory {
 				typeFactory.getXsdStringDatatype()));
 		map.put(TIMESTAMP_STR, new DatetimeDBTermType(TIMESTAMP_STR, rootAncestry,
 				typeFactory.getXsdDatetimeDatatype(), false));
+		// IoTDB has no DECIMAL type. Arithmetic still runs on DOUBLE, but
+		// keeping a dedicated decimal DB term type lets conversions preserve
+		// decimal lexical precision instead of silently exposing binary floats.
+		map.put(DECIMAL_STR, new NumberDBTermType(DECIMAL_STR, DOUBLE_STR, rootAncestry,
+				xsdDecimal, DBTermType.Category.DECIMAL));
 
 		return map;
 	}
@@ -38,7 +44,6 @@ public class IoTDBDBTypeFactory extends DefaultSQLDBTypeFactory {
 		Map<DefaultTypeCode, String> map = createDefaultSQLCodeMap();
 		map.put(DefaultTypeCode.STRING, STRING_STR);
 		map.put(DefaultTypeCode.LARGE_INTEGER, INT64_STR);
-		map.put(DefaultTypeCode.DECIMAL, DOUBLE_STR);
 		map.put(DefaultTypeCode.HEXBINARY, BLOB_STR);
 		map.put(DefaultTypeCode.DATETIMESTAMP, TIMESTAMP_STR);
 		return ImmutableMap.copyOf(map);

@@ -5,14 +5,21 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableTable;
 import com.google.common.collect.Table;
 import com.google.inject.Inject;
+import it.unibz.inf.ontop.iq.node.VariableNullability;
+import it.unibz.inf.ontop.model.term.DBConstant;
 import it.unibz.inf.ontop.model.term.ImmutableTerm;
 import it.unibz.inf.ontop.model.term.TermFactory;
+import it.unibz.inf.ontop.model.term.functionsymbol.InequalityLabel;
+import it.unibz.inf.ontop.model.term.functionsymbol.db.DBBooleanFunctionSymbol;
 import it.unibz.inf.ontop.model.term.functionsymbol.db.DBConcatFunctionSymbol;
 import it.unibz.inf.ontop.model.term.functionsymbol.db.DBFunctionSymbol;
+import it.unibz.inf.ontop.model.term.functionsymbol.db.DBFunctionSymbolSerializer;
+import it.unibz.inf.ontop.model.term.functionsymbol.db.DBTypeConversionFunctionSymbol;
 import it.unibz.inf.ontop.model.type.DBTermType;
 import it.unibz.inf.ontop.model.type.DBTypeFactory;
 import it.unibz.inf.ontop.model.type.TypeFactory;
 
+import java.math.BigDecimal;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -58,17 +65,31 @@ public class IoTDBDBFunctionSymbolFactory extends AbstractSQLDBFunctionSymbolFac
 	@Override
 	protected String serializeStrBefore(ImmutableList<? extends ImmutableTerm> terms,
 										Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
-		String str = termConverter.apply(terms.get(0));
-		String before = termConverter.apply(terms.get(1));
-		return String.format("SUBSTRING(CAST(%1$s AS STRING), 1, " +
-						"GREATEST(STRPOS(CAST(%1$s AS STRING), CAST(%2$s AS STRING)) - 1, 0))",
-				str, before);
+		String str = String.format("CAST(%s AS STRING)", termConverter.apply(terms.get(0)));
+		String before = String.format("CAST(%s AS STRING)", termConverter.apply(terms.get(1)));
+		String start = String.format(
+				"CAST(LEAST(CAST(1 AS INT32), CAST(LENGTH(%s) AS INT32)) AS INT32)", str);
+		String length = String.format(
+				"CAST(GREATEST(STRPOS(%s, %s) - 1, 0) AS INT32)", str, before);
+		return String.format("SUBSTRING(%s, %s, %s)", str, start, length);
 	}
 
 	@Override
 	protected String serializeStrAfter(ImmutableList<? extends ImmutableTerm> terms,
 									   Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
-		throw new UnsupportedOperationException("STRAFTER() is not supported by IoTDB");
+		String str = termConverter.apply(terms.get(0));
+		String delimiter = termConverter.apply(terms.get(1));
+		String position = String.format(
+				"CAST(STRPOS(CAST(%1$s AS STRING), CAST(%2$s AS STRING)) AS INT32)",
+				str, delimiter);
+		String delimiterLength = String.format("CAST(LENGTH(CAST(%s AS STRING)) AS INT32)", delimiter);
+		String strLength = String.format("CAST(LENGTH(CAST(%s AS STRING)) AS INT32)", str);
+
+		return String.format(
+				"SUBSTRING(CAST(%1$s AS STRING), " +
+						"CAST(LEAST(%3$s + %4$s, %5$s) AS INT32), " +
+						"CAST(SIGN(%3$s) * GREATEST(%5$s - (%3$s + %4$s) + 1, CAST(0 AS INT32)) AS INT32))",
+				str, delimiter, position, delimiterLength, strLength);
 	}
 
 	@Override
@@ -239,5 +260,151 @@ public class IoTDBDBFunctionSymbolFactory extends AbstractSQLDBFunctionSymbolFac
 	protected String serializeTz(ImmutableList<? extends ImmutableTerm> terms,
 								 Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
 		throw new UnsupportedOperationException("TZ() is not supported by IoTDB");
+	}
+
+	@Override
+	public DBBooleanFunctionSymbol getDBRegexpMatches2() {
+		// IoTDB REGEXP_LIKE is a full-string match; add substring semantics.
+		return new DBBooleanFunctionSymbolWithSerializerImpl(
+				REGEXP_LIKE_STR + "2",
+				ImmutableList.of(abstractRootDBType, abstractRootDBType),
+				dbBooleanType,
+				false,
+				(terms, termConverter, termFactory) -> String.format(
+						"REGEXP_LIKE(CAST(%s AS STRING), " +
+								"CONCAT('(?s:.*)(?:', CAST(%s AS STRING), ')(?s:.*)'))",
+						termConverter.apply(terms.get(0)),
+						termConverter.apply(terms.get(1))));
+	}
+
+	@Override
+	public DBBooleanFunctionSymbol getDBRegexpMatches3() {
+		// IoTDB accepts flags only inline, not as a third argument.
+		return new DBBooleanFunctionSymbolWithSerializerImpl(
+				REGEXP_LIKE_STR + "3",
+				ImmutableList.of(abstractRootDBType, abstractRootDBType, abstractRootDBType),
+				dbBooleanType,
+				false,
+				(terms, termConverter, termFactory) -> String.format(
+						"REGEXP_LIKE(CAST(%s AS STRING), " +
+								"CONCAT('(?', CAST(%s AS STRING), ')(?s:.*)(?:', " +
+								"CAST(%s AS STRING), ')(?s:.*)'))",
+						termConverter.apply(terms.get(0)),
+						termConverter.apply(terms.get(2)),
+						termConverter.apply(terms.get(1))));
+	}
+
+	@Override
+	protected DBTypeConversionFunctionSymbol createDateTimeDenormFunctionSymbol(DBTermType timestampType) {
+		return new IoTDBTimestampISODenormFunctionSymbol(timestampType, dbStringType);
+	}
+
+	@Override
+	protected String serializeCheckAndConvertDateTimeFromString(ImmutableList<? extends ImmutableTerm> terms,
+																Function<ImmutableTerm, String> termConverter,
+																TermFactory termFactory) {
+		// Keep the value as text here; the timestamp denormalizer performs the
+		// single CAST that IoTDB needs.
+		return termConverter.apply(terms.get(0));
+	}
+
+	@Override
+	protected DBFunctionSymbol createDBSum(DBTermType termType, boolean isDistinct) {
+		if (termType.getCategory() == DBTermType.Category.INTEGER) {
+			return new NullIgnoringDBSumFunctionSymbol(termType, isDistinct) {
+				@Override
+				public String getNativeDBString(ImmutableList<? extends ImmutableTerm> terms,
+												Function<ImmutableTerm, String> termConverter,
+												TermFactory termFactory) {
+					String sum = super.getNativeDBString(terms, termConverter, termFactory);
+					// IoTDB SUM returns DOUBLE. Reject sums that exceed the exact
+					// integer range instead of silently rounding or saturating.
+					String absoluteSum = String.format("SUM(ABS(%s))", termConverter.apply(terms.get(0)));
+					return String.format(
+							"CASE WHEN %s >= 9007199254740992.0 " +
+									"THEN CAST('integer SUM exceeds exact DOUBLE range' AS %s) " +
+									"ELSE CAST(%s AS %s) END",
+							absoluteSum, dbIntegerType.getCastName(), sum, dbIntegerType.getCastName());
+				}
+			};
+		}
+		return super.createDBSum(termType, isDistinct);
+	}
+
+	@Override
+	protected DBFunctionSymbol createCheckAndConvertDecimalFunctionSymbol() {
+		return new IoTDBDecimalCheckFunctionSymbol(
+				abstractRootDBType, dbDecimalType, this::serializeCheckAndConvertDecimal);
+	}
+
+	@Override
+	protected DBFunctionSymbol createCheckAndConvertStringFromDecimalFunctionSymbol() {
+		return new IoTDBDecimalToStringCheckFunctionSymbol(
+				dbDecimalType, dbStringType, this::serializeCheckAndConvertStringFromDecimal);
+	}
+
+	@Override
+	protected DBBooleanFunctionSymbol createNonStrictDatetimeEquality() {
+		return new IoTDBDatetimeEqualityFunctionSymbol(
+				abstractRootDBType, dbBooleanType, dbIntegerType.getCastName());
+	}
+
+	@Override
+	protected DBBooleanFunctionSymbol createDatetimeInequality(InequalityLabel inequalityLabel) {
+		return new IoTDBDatetimeInequalityFunctionSymbol(
+				inequalityLabel, abstractRootDBType, dbBooleanType, dbIntegerType.getCastName());
+	}
+
+	private static String canonicalDecimal(String value) {
+		BigDecimal decimal = new BigDecimal(value);
+		return decimal.signum() == 0
+				? "0"
+				: decimal.stripTrailingZeros().toPlainString();
+	}
+
+	private static class IoTDBDecimalCheckFunctionSymbol extends UnaryCastDBFunctionSymbolWithSerializerImpl {
+
+		protected IoTDBDecimalCheckFunctionSymbol(DBTermType inputType, DBTermType targetType,
+												  DBFunctionSymbolSerializer serializer) {
+			super("DB_CHECK_AND_CONVERT_DECIMAL", inputType, targetType, false, serializer);
+		}
+
+		@Override
+		protected ImmutableTerm buildTermAfterEvaluation(ImmutableList<ImmutableTerm> newTerms,
+														 TermFactory termFactory,
+														 VariableNullability variableNullability) {
+			ImmutableTerm term = newTerms.get(0);
+			if (term.isNull())
+				return term;
+			if (term instanceof DBConstant) {
+				try {
+					return termFactory.getDBConstant(
+							canonicalDecimal(((DBConstant) term).getValue()), getTargetType());
+				} catch (NumberFormatException e) {
+					return termFactory.getNullConstant();
+				}
+			}
+			return super.buildTermAfterEvaluation(newTerms, termFactory, variableNullability);
+		}
+	}
+
+	private static class IoTDBDecimalToStringCheckFunctionSymbol extends UnaryCastDBFunctionSymbolWithSerializerImpl {
+
+		protected IoTDBDecimalToStringCheckFunctionSymbol(DBTermType inputType, DBTermType targetType,
+														  DBFunctionSymbolSerializer serializer) {
+			super("DB_CHECK_AND_CONVERT_STRING_FROM_DECIMAL", inputType, targetType, false, serializer);
+		}
+
+		@Override
+		protected ImmutableTerm buildTermAfterEvaluation(ImmutableList<ImmutableTerm> newTerms,
+														 TermFactory termFactory,
+														 VariableNullability variableNullability) {
+			ImmutableTerm term = newTerms.get(0);
+			if (term.isNull())
+				return term;
+			if (term instanceof DBConstant)
+				return termFactory.getDBConstant(((DBConstant) term).getValue(), getTargetType());
+			return super.buildTermAfterEvaluation(newTerms, termFactory, variableNullability);
+		}
 	}
 }

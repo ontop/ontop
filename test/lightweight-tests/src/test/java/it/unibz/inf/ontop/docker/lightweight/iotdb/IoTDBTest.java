@@ -6,6 +6,7 @@ import it.unibz.inf.ontop.dbschema.impl.JDBCMetadataProviderFactory;
 import it.unibz.inf.ontop.docker.lightweight.AbstractDockerRDF4JTest;
 import it.unibz.inf.ontop.docker.lightweight.IoTDBLightWeightTest;
 import it.unibz.inf.ontop.injection.OntopSQLCoreConfiguration;
+import it.unibz.inf.ontop.model.term.functionsymbol.db.DBFunctionSymbolFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -35,7 +36,12 @@ public class IoTDBTest extends AbstractDockerRDF4JTest {
 
 	@BeforeAll
 	public static void before() throws Exception {
-		Class.forName("org.apache.iotdb.jdbc.IoTDBDriver");
+		try {
+			Class.forName("org.apache.iotdb.jdbc.IoTDBDriver");
+		} catch (ClassNotFoundException e) {
+			throw new IllegalStateException(
+					"IoTDB tests require the 'iotdb' Maven profile (-Piotdb) with iotdb-jdbc 2.0.12", e);
+		}
 		createTestDatabase();
 		initOBDA(OBDA_FILE, null, PROPERTIES_FILE);
 		initialized = true;
@@ -76,11 +82,7 @@ public class IoTDBTest extends AbstractDockerRDF4JTest {
 
 	@Test
 	public void testMetadataPrimaryKeyAndTypes() throws Exception {
-		Properties properties = new Properties();
-		try (InputStream stream = IoTDBTest.class.getResourceAsStream(PROPERTIES_FILE)) {
-			assertNotNull(stream);
-			properties.load(stream);
-		}
+		Properties properties = loadProperties();
 
 		OntopSQLCoreConfiguration configuration = OntopSQLCoreConfiguration.defaultBuilder()
 				.properties(properties)
@@ -265,5 +267,173 @@ public class IoTDBTest extends AbstractDockerRDF4JTest {
 		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
 						"?s a :Sensor ; :device ?d . BIND(STRBEFORE(?d, \"x\") AS ?v) }",
 				ImmutableSet.of("\"\"^^xsd:string"));
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"BIND(STRBEFORE(\"\", \"x\") AS ?v) }",
+				ImmutableSet.of("\"\"^^xsd:string"));
+	}
+
+	@Test
+	public void testStringAfter() {
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"?s a :Sensor ; :device ?d . BIND(STRAFTER(?d, \"d\") AS ?v) }",
+				ImmutableSet.of("\"1\"^^xsd:string", "\"2\"^^xsd:string"));
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"BIND(STRAFTER(\"abcabc\", \"b\") AS ?v) }",
+				ImmutableSet.of("\"cabc\"^^xsd:string"));
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"?s a :Sensor ; :device ?d . BIND(STRAFTER(?d, \"\") AS ?v) }",
+				ImmutableSet.of("\"d1\"^^xsd:string", "\"d2\"^^xsd:string"));
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"?s a :Sensor ; :device ?d . BIND(STRAFTER(?d, \"x\") AS ?v) }",
+				ImmutableSet.of("\"\"^^xsd:string"));
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"BIND(STRAFTER(\"\", \"x\") AS ?v) }",
+				ImmutableSet.of("\"\"^^xsd:string"));
+	}
+
+	@Test
+	public void testRegex() {
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"?s a :Sensor ; :device ?v . FILTER(REGEX(?v, \"1\")) }",
+				ImmutableSet.of("\"d1\"^^xsd:string"));
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"?s a :Sensor ; :device ?v . FILTER(REGEX(?v, \"^d1$\")) }",
+				ImmutableSet.of("\"d1\"^^xsd:string"));
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"?s a :Sensor ; :device ?v . FILTER(REGEX(?v, \"^1\")) }",
+				ImmutableSet.of());
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"?s a :Sensor ; :device ?v . FILTER(REGEX(?v, \"D1\", \"i\")) }",
+				ImmutableSet.of("\"d1\"^^xsd:string"));
+	}
+
+	@Test
+	public void testDateTimeFilter() {
+		assertTimestampEquals("1970-01-01T00:00:02Z");
+		assertTimestampEquals("1970-01-01T02:00:02+02:00");
+		assertTimestampEquals("1969-12-31T22:00:02-02:00");
+		assertTimestampEquals("1970-01-01T00:00:02");
+		assertTimestampEquals("1970-01-01T00:00:02.000");
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"?s a :Sensor ; :timestamp ?ts ; :device ?v . " +
+						"FILTER(?ts > xsd:dateTime(\"1970-01-01T00:00:01Z\")) }",
+				ImmutableSet.of("\"d1\"^^xsd:string", "\"d2\"^^xsd:string"));
+	}
+
+	private void assertTimestampEquals(String lexicalValue) {
+		String query = PREFIX + "SELECT ?v WHERE { " +
+				"?s a :Sensor ; :timestamp ?ts ; :device ?v . " +
+				"FILTER(?ts = xsd:dateTime(\"" + lexicalValue + "\")) }";
+		executeAndCompareValues(query, ImmutableSet.of("\"d2\"^^xsd:string"));
+	}
+
+	@Test
+	public void testDateTimeLiteral() {
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"BIND(xsd:dateTime(\"1970-01-01T00:00:02Z\") AS ?v) }",
+				ImmutableSet.of("\"1970-01-01T00:00:02Z\"^^xsd:dateTime"));
+		executeAndCompareValues(PREFIX + "SELECT ?v WHERE { " +
+						"BIND(xsd:dateTime(\"1970-01-01T02:00:02+02:00\") AS ?v) }",
+				ImmutableSet.of("\"1970-01-01T02:00:02+02:00\"^^xsd:dateTime"));
+	}
+
+	@Test
+	public void testIntegerSum() {
+		executeAndCompareValues(PREFIX + "SELECT (SUM(?count) AS ?v) WHERE { " +
+						"?s a :Sensor ; :measurementCount ?count }",
+				ImmutableSet.of("\"6\"^^xsd:integer"));
+	}
+
+	@Test
+	public void testIntegerSumEdgeCases() {
+		executeAndCompareValues(PREFIX + "SELECT (SUM(DISTINCT ?n) AS ?v) WHERE { " +
+						"VALUES ?n { 1 1 2 } }",
+				ImmutableSet.of("\"3\"^^xsd:integer"));
+		executeAndCompareValues(PREFIX + "SELECT (SUM(?n) AS ?v) WHERE { " +
+						"VALUES ?n { 1 1 2 } }",
+				ImmutableSet.of("\"4\"^^xsd:integer"));
+		executeAndCompareValues(PREFIX + "SELECT (SUM(?n) AS ?v) WHERE { " +
+						"?s a :Sensor ; :measurementCount ?n . FILTER(?n > 100) }",
+				ImmutableSet.of("\"0\"^^xsd:integer"));
+		Exception e = assertThrows(Exception.class, () -> runQuery(PREFIX + "SELECT (SUM(?n) AS ?v) WHERE { " +
+				"VALUES ?n { 9007199254740992 0 } }"));
+		assertTrue(hasMessage(e, "integer SUM exceeds exact DOUBLE range"), e.toString());
+	}
+
+	@Test
+	public void testDecimalStringConversion() {
+		executeAndCompareValues("SELECT ?v WHERE { " +
+						"BIND(xsd:decimal(\"6.0\") AS ?v) }",
+				ImmutableSet.of("\"6\"^^xsd:decimal"));
+		executeAndCompareValues("SELECT ?v WHERE { " +
+						"BIND(xsd:decimal(\"12345678901234567890.123456789\") AS ?v) }",
+				ImmutableSet.of("\"12345678901234567890.123456789\"^^xsd:decimal"));
+		executeAndCompareValues("SELECT ?v WHERE { " +
+						"BIND(xsd:string(xsd:decimal(\"6.0\")) AS ?v) }",
+				ImmutableSet.of("\"6\"^^xsd:string"));
+		executeAndCompareValues("SELECT ?v WHERE { " +
+						"BIND(xsd:string(xsd:decimal(\"6\")) AS ?v) }",
+				ImmutableSet.of("\"6\"^^xsd:string"));
+		executeAndCompareValues("SELECT ?v WHERE { " +
+						"BIND(xsd:string(xsd:decimal(\"6.500\")) AS ?v) }",
+				ImmutableSet.of("\"6.5\"^^xsd:string"));
+		executeAndCompareValues("SELECT ?v WHERE { " +
+						"BIND(xsd:string(\"2.0\"^^xsd:decimal) AS ?v) }",
+				ImmutableSet.of("\"2.0\"^^xsd:string"));
+		executeAndCompareValues("SELECT ?v WHERE { " +
+						"BIND(xsd:string(xsd:decimal(\"1.5E2\"^^xsd:double)) AS ?v) }",
+				ImmutableSet.of("\"150\"^^xsd:string"));
+		executeAndCompareValues("SELECT ?v WHERE { " +
+						"BIND(xsd:string(xsd:decimal(\"12345678901234567890.123456789\")) AS ?v) }",
+				ImmutableSet.of("\"12345678901234567890.123456789\"^^xsd:string"));
+	}
+
+	@Test
+	public void testUnsupportedFunctions() throws Exception {
+		assertUnsupportedQuery("SELECT ?v WHERE { BIND(SHA384(\"x\") AS ?v) }");
+		assertUnsupportedQuery("SELECT ?v WHERE { BIND(UUID() AS ?v) }");
+		assertUnsupportedQuery("SELECT ?v WHERE { BIND(TZ(xsd:dateTime(\"1970-01-01T00:00:00Z\")) AS ?v) }");
+
+		OntopSQLCoreConfiguration configuration = OntopSQLCoreConfiguration.defaultBuilder()
+				.properties(loadProperties())
+				.build();
+		DBFunctionSymbolFactory functionSymbolFactory = configuration.getInjector()
+				.getInstance(DBFunctionSymbolFactory.class);
+		assertThrows(UnsupportedOperationException.class, functionSymbolFactory::getDBNullIf);
+	}
+
+	private static Properties loadProperties() throws Exception {
+		Properties properties = new Properties();
+		try (InputStream stream = IoTDBTest.class.getResourceAsStream(PROPERTIES_FILE)) {
+			assertNotNull(stream);
+			properties.load(stream);
+		}
+		return properties;
+	}
+
+	private void assertUnsupportedQuery(String query) {
+		Exception e = assertThrows(Exception.class, () -> runQuery(query));
+		assertTrue(hasCause(e, UnsupportedOperationException.class), e.toString());
+		assertTrue(hasMessage(e, "not supported by IoTDB"), e.toString());
+	}
+
+	private static boolean hasCause(Throwable throwable, Class<? extends Throwable> type) {
+		Throwable current = throwable;
+		while (current != null) {
+			if (type.isInstance(current))
+				return true;
+			current = current.getCause();
+		}
+		return false;
+	}
+
+	private static boolean hasMessage(Throwable throwable, String fragment) {
+		Throwable current = throwable;
+		while (current != null) {
+			if (current.getMessage() != null && current.getMessage().contains(fragment))
+				return true;
+			current = current.getCause();
+		}
+		return false;
 	}
 }
