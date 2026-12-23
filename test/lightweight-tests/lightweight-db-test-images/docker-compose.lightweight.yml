@@ -109,3 +109,10 @@ services:
     hostname: localhost
     environment:
       TAOS_FQDN: "localhost"
+
+  iotdb:
+    image: apache/iotdb:2.0.12-standalone
+    ports:
+      - "6667:6667"
+    environment:
+      - dn_rpc_address=0.0.0.0
