@@ -1,0 +1,243 @@
+package it.unibz.inf.ontop.model.term.functionsymbol.db.impl;
+
+import com.google.common.collect.HashBasedTable;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableTable;
+import com.google.common.collect.Table;
+import com.google.inject.Inject;
+import it.unibz.inf.ontop.model.term.ImmutableTerm;
+import it.unibz.inf.ontop.model.term.TermFactory;
+import it.unibz.inf.ontop.model.term.functionsymbol.db.DBConcatFunctionSymbol;
+import it.unibz.inf.ontop.model.term.functionsymbol.db.DBFunctionSymbol;
+import it.unibz.inf.ontop.model.type.DBTermType;
+import it.unibz.inf.ontop.model.type.DBTypeFactory;
+import it.unibz.inf.ontop.model.type.TypeFactory;
+
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+public class IoTDBDBFunctionSymbolFactory extends AbstractSQLDBFunctionSymbolFactory {
+
+	private static final String NOW_STR = "NOW";
+
+	@Inject
+	protected IoTDBDBFunctionSymbolFactory(TypeFactory typeFactory) {
+		super(createIoTDBRegularFunctionTable(typeFactory), typeFactory);
+	}
+
+	protected static ImmutableTable<String, Integer, DBFunctionSymbol> createIoTDBRegularFunctionTable(
+			TypeFactory typeFactory) {
+		DBTypeFactory dbTypeFactory = typeFactory.getDBTypeFactory();
+		DBTermType abstractRootDBType = dbTypeFactory.getAbstractRootDBType();
+
+		Table<String, Integer, DBFunctionSymbol> table =
+				HashBasedTable.create(createDefaultRegularFunctionTable(typeFactory));
+
+		table.put(UCASE_STR, 1, table.get(UPPER_STR, 1));
+		table.put(LCASE_STR, 1, table.get(LOWER_STR, 1));
+		table.put(CHAR_LENGTH_STR, 1, table.get(LENGTH_STR, 1));
+		table.put(SUBSTR_STR, 2, table.get(SUBSTRING_STR, 2));
+		table.put(SUBSTR_STR, 3, table.get(SUBSTRING_STR, 3));
+		table.remove(RIGHT_STR, 2);
+		table.remove(NULLIF_STR, 2);
+
+		DBFunctionSymbol nowFunctionSymbol = new DefaultSQLSimpleTypedDBFunctionSymbol(
+				NOW_STR, 0, dbTypeFactory.getDBDateTimestampType(), false, abstractRootDBType);
+		table.put(CURRENT_TIMESTAMP_STR, 0, nowFunctionSymbol);
+
+		return ImmutableTable.copyOf(table);
+	}
+
+	@Override
+	protected String serializeContains(ImmutableList<? extends ImmutableTerm> terms,
+									   Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		return String.format("(STRPOS(CAST(%s AS STRING), CAST(%s AS STRING)) > 0)",
+				termConverter.apply(terms.get(0)), termConverter.apply(terms.get(1)));
+	}
+
+	@Override
+	protected String serializeStrBefore(ImmutableList<? extends ImmutableTerm> terms,
+										Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		String str = termConverter.apply(terms.get(0));
+		String before = termConverter.apply(terms.get(1));
+		return String.format("SUBSTRING(CAST(%1$s AS STRING), 1, " +
+						"GREATEST(STRPOS(CAST(%1$s AS STRING), CAST(%2$s AS STRING)) - 1, 0))",
+				str, before);
+	}
+
+	@Override
+	protected String serializeStrAfter(ImmutableList<? extends ImmutableTerm> terms,
+									   Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		throw new UnsupportedOperationException("STRAFTER() is not supported by IoTDB");
+	}
+
+	@Override
+	protected String serializeMD5(ImmutableList<? extends ImmutableTerm> terms,
+								  Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		return String.format("TO_HEX(MD5(%s))", termConverter.apply(terms.get(0)));
+	}
+
+	@Override
+	protected String serializeSHA1(ImmutableList<? extends ImmutableTerm> terms,
+								   Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		return String.format("TO_HEX(SHA1(%s))", termConverter.apply(terms.get(0)));
+	}
+
+	@Override
+	protected String serializeSHA256(ImmutableList<? extends ImmutableTerm> terms,
+									 Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		return String.format("TO_HEX(SHA256(%s))", termConverter.apply(terms.get(0)));
+	}
+
+	@Override
+	protected String serializeSHA384(ImmutableList<? extends ImmutableTerm> terms,
+									 Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		throw new UnsupportedOperationException("SHA384() is not supported by IoTDB");
+	}
+
+	@Override
+	protected String serializeSHA512(ImmutableList<? extends ImmutableTerm> terms,
+									 Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		return String.format("TO_HEX(SHA512(%s))", termConverter.apply(terms.get(0)));
+	}
+
+	@Override
+	protected String serializeDateTimeNormWithTZ(ImmutableList<? extends ImmutableTerm> terms,
+												 Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		return String.format("CAST(%s AS STRING)", termConverter.apply(terms.get(0)));
+	}
+
+	@Override
+	protected String serializeDateTimeNormNoTZ(ImmutableList<? extends ImmutableTerm> terms,
+											   Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		return serializeDateTimeNormWithTZ(terms, termConverter, termFactory);
+	}
+
+	@Override
+	protected DBConcatFunctionSymbol createNullRejectingDBConcat(int arity) {
+		return new NullRejectingDBConcatFunctionSymbol(CONCAT_STR, arity, dbStringType, abstractRootDBType,
+				(terms, termConverter, termFactory) -> {
+					String arguments = terms.stream()
+							.map(termConverter)
+							.collect(Collectors.joining(", "));
+					String nullChecks = terms.stream()
+							.map(termConverter)
+							.map(t -> t + " IS NULL")
+							.collect(Collectors.joining(" OR "));
+					return String.format("(CASE WHEN %s THEN CAST(NULL AS STRING) " +
+							"ELSE CAST(CONCAT(%s) AS STRING) END)", nullChecks, arguments);
+				});
+	}
+
+	@Override
+	protected DBConcatFunctionSymbol createDBConcatOperator(int arity) {
+		return new NullToleratingDBConcatFunctionSymbol(CONCAT_OP_STR, arity,
+				dbStringType, abstractRootDBType, true);
+	}
+
+	@Override
+	protected DBConcatFunctionSymbol createRegularDBConcat(int arity) {
+		return new NullToleratingDBConcatFunctionSymbol(CONCAT_STR, arity,
+				dbStringType, abstractRootDBType, false);
+	}
+
+	@Override
+	public DBFunctionSymbol getDBRight() {
+		return new DBFunctionSymbolWithSerializerImpl("DB_RIGHT",
+				ImmutableList.of(abstractRootDBType, abstractRootDBType), dbStringType, false,
+				(terms, termConverter, termFactory) -> {
+					String str = termConverter.apply(terms.get(0));
+					String length = termConverter.apply(terms.get(1));
+					return String.format("SUBSTRING(CAST(%s AS STRING), LENGTH(CAST(%s AS STRING)) - %s + 1)",
+							str, str, length);
+				});
+	}
+
+	@Override
+	public DBFunctionSymbol getDBNullIf() {
+		throw new UnsupportedOperationException("NULLIF is not supported by IoTDB");
+	}
+
+	@Override
+	protected String serializeCheckAndConvertBoolean(ImmutableList<? extends ImmutableTerm> terms,
+													 Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		String term = termConverter.apply(terms.get(0));
+		return String.format("(CASE WHEN CAST(%1$s AS DOUBLE) = 0 THEN 'false' " +
+						"WHEN %1$s = '' THEN 'false' " +
+						"WHEN %1$s = 'NaN' THEN 'false' " +
+						"ELSE 'true' END)",
+				term);
+	}
+
+	@Override
+	protected String serializeCheckAndConvertBooleanFromString(ImmutableList<? extends ImmutableTerm> terms,
+															   Function<ImmutableTerm, String> termConverter,
+															   TermFactory termFactory) {
+		String term = termConverter.apply(terms.get(0));
+		return String.format("CASE WHEN %1$s='1' THEN 'true' " +
+						"WHEN UPPER(%1$s) LIKE 'TRUE' THEN 'true' " +
+						"WHEN %1$s='0' THEN 'false' " +
+						"WHEN UPPER(%1$s) LIKE 'FALSE' THEN 'false' " +
+						"ELSE CAST(NULL AS STRING) END",
+				term);
+	}
+
+	@Override
+	protected String serializeCheckAndConvertDouble(ImmutableList<? extends ImmutableTerm> terms,
+													Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		String term = termConverter.apply(terms.get(0));
+		return String.format("CASE WHEN REGEXP_LIKE(CAST(%1$s AS STRING), %2$s) " +
+						"THEN CAST(%1$s AS DOUBLE) ELSE CAST(NULL AS DOUBLE) END",
+				term, numericPattern);
+	}
+
+	@Override
+	protected String serializeCheckAndConvertFloat(ImmutableList<? extends ImmutableTerm> terms,
+												   Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		String term = termConverter.apply(terms.get(0));
+		return String.format("CASE WHEN REGEXP_LIKE(CAST(%1$s AS STRING), %2$s) " +
+						"AND (CAST(%1$s AS FLOAT) NOT BETWEEN -3.40E38 AND -1.18E-38 AND " +
+						"CAST(%1$s AS FLOAT) NOT BETWEEN 1.18E-38 AND 3.40E38 AND " +
+						"CAST(%1$s AS FLOAT) != 0) THEN CAST(NULL AS FLOAT) " +
+						"WHEN REGEXP_LIKE(CAST(%1$s AS STRING), %2$s) THEN CAST(%1$s AS FLOAT) " +
+						"ELSE CAST(NULL AS FLOAT) END",
+				term, numericPattern);
+	}
+
+	@Override
+	protected String serializeCheckAndConvertDecimal(ImmutableList<? extends ImmutableTerm> terms,
+													 Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		String term = termConverter.apply(terms.get(0));
+		return String.format("CASE WHEN REGEXP_LIKE(CAST(%1$s AS STRING), %2$s) " +
+						"THEN CAST(%1$s AS DOUBLE) ELSE CAST(NULL AS DOUBLE) END",
+				term, numericNonFPPattern);
+	}
+
+	@Override
+	protected String serializeCheckAndConvertStringFromDecimal(ImmutableList<? extends ImmutableTerm> terms,
+															   Function<ImmutableTerm, String> termConverter,
+															   TermFactory termFactory) {
+		return String.format("CAST(%s AS STRING)", termConverter.apply(terms.get(0)));
+	}
+
+	@Override
+	protected String serializeCheckAndConvertDateFromString(ImmutableList<? extends ImmutableTerm> terms,
+															Function<ImmutableTerm, String> termConverter,
+															TermFactory termFactory) {
+		String term = termConverter.apply(terms.get(0));
+		return String.format("CASE WHEN REGEXP_LIKE(CAST(%1$s AS STRING), %2$s) " +
+						"THEN CAST(%1$s AS DATE) ELSE CAST(NULL AS DATE) END",
+				term, datePattern4);
+	}
+
+	@Override
+	protected String getUUIDNameInDialect() {
+		throw new UnsupportedOperationException("UUID() is not supported by IoTDB");
+	}
+
+	@Override
+	protected String serializeTz(ImmutableList<? extends ImmutableTerm> terms,
+								 Function<ImmutableTerm, String> termConverter, TermFactory termFactory) {
+		throw new UnsupportedOperationException("TZ() is not supported by IoTDB");
+	}
+}
