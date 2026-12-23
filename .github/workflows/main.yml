@@ -689,3 +689,48 @@ jobs:
       # Runs all tests specific to a db engine
       - name: Run CI for TDEngine Docker tests
         run: cd test/lightweight-tests && ../../mvnw install -Dgroups="tdenginelighttests" -DskipTests=false --fail-at-end
+
+  # The IoTDB 2.0.12 JDBC driver requires Java 17.
+  run-iotdb:
+    needs: build-run-non-docker-tests
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        jdk: [ 17 ]
+
+    steps:
+      # Checks-out ontop repository under $GITHUB_WORKSPACE
+      - uses: actions/checkout@v3
+      # Set up the java versions
+      - name: Set up Java
+        uses: actions/setup-java@v3
+        with:
+          distribution: 'corretto'
+          java-version: ${{ matrix.jdk }}
+          cache: maven
+      - name: Set maven opts
+        run: echo "MAVEN_OPTS=-Xms6000m -Xmx8000m" >> "$GITHUB_ENV"
+      - name: Cache Maven dependencies
+        uses: actions/cache@v3
+        with:
+          path: ~/.m2/repository
+          key: cache-${{ runner.os }}-java-${{ matrix.jdk }}-${{ github.sha }}
+          fail-on-cache-miss: true
+
+      - name: Start IoTDB and wait until ready
+        working-directory: test/lightweight-tests/lightweight-db-test-images
+        run: |
+          docker compose -f "docker-compose.lightweight.yml" up -d iotdb
+          for i in $(seq 1 60); do
+            if docker compose -f "docker-compose.lightweight.yml" exec -T iotdb \
+                sh -c '/iotdb/sbin/start-cli.sh -h 127.0.0.1 -p 6667 -u root -pw root -sql_dialect table -e "SHOW DATABASES"' >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "IoTDB did not become ready"
+          docker compose -f "docker-compose.lightweight.yml" logs iotdb
+          exit 1
+      # Runs all tests specific to a db engine
+      - name: Run CI for IoTDB Docker tests
+        run: cd test/lightweight-tests && ../../mvnw install -Piotdb -Dgroups="iotdblighttests" -DskipTests=false --fail-at-end

@@ -1,0 +1,17 @@
+[PrefixDeclaration]
+:    http://example.org/iotdb/
+xsd:  http://www.w3.org/2001/XMLSchema#
+
+[MappingDeclaration] @collection [[
+mappingId	sensor
+target	:sensor/{device}/{measurement_count} a :Sensor ; :device {device} ; :site {site} ; :temperature {temperature} ; :label {label} ; :flag {flag} ; :measurementCount {measurement_count} ; :timestamp {time} .
+source	SELECT time, device, site, temperature, label, flag, measurement_count FROM sensor
+
+mappingId	sensor-detail-link
+target	:sensor/{device}/{measurement_count} :hasDetail :detail/{device} .
+source	SELECT device, measurement_count FROM sensor
+
+mappingId	detail
+target	:detail/{device} a :Detail ; :city {city} .
+source	SELECT device, city FROM sensor_detail
+]]

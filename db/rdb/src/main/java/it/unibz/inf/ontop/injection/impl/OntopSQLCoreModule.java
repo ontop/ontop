@@ -70,6 +70,7 @@ public class OntopSQLCoreModule extends OntopAbstractModule {
                 BigQueryQuotedIDFactory.class,
                 DremioQuotedIDFactory.class,
                 DuckDBQuotedIDFactory.class,
+                IoTDBQuotedIDFactory.class,
                 MySQLCaseNotSensitiveTableNamesQuotedIDFactory.class,
                 MySQLCaseSensitiveTableNamesQuotedIDFactory.class,
                 PostgreSQLQuotedIDFactory.class,
