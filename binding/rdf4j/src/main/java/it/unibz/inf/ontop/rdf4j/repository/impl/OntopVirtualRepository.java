@@ -96,6 +96,9 @@ public class OntopVirtualRepository extends AbstractRepository implements OntopR
 
     @Override
     protected void shutDownInternal() throws RepositoryException {
+        if (queryEngine == null)
+            return;
+
         try {
             queryEngine.close();
         } catch (Exception e) {
