@@ -112,8 +112,8 @@ public class OntopQuery extends OntopMappingOntologyRelatedCommand {
                 if (outputFile != null)
                     out.close();
             }
-        } catch (Exception e1) {
-            e1.printStackTrace();
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to run the SPARQL query", e);
         }
     }
 
