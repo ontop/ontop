@@ -266,8 +266,10 @@ public class R2RMLToSQLPPTriplesMapConverter {
 	private static String getSQL(Stream<String> selectItems, Stream<String> fromItems, Stream<String> whereClause) {
 
 		String condition = whereClause.collect(Collectors.joining(" AND "));
+		String projection = selectItems.collect(Collectors.joining(", "));
 
-		return "SELECT " + selectItems.collect(Collectors.joining(", ")) +
+		// A constant target still needs a source row satisfying the join.
+		return "SELECT " + (projection.isEmpty() ? "1 AS uselessVariable" : projection) +
 				" FROM " + fromItems.collect(Collectors.joining(", ")) +
 				(condition.isEmpty() ? "" : " WHERE " + condition);
 	}
