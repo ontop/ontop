@@ -1,0 +1,27 @@
+@prefix rr: <http://www.w3.org/ns/r2rml#> .
+@prefix ex: <http://example.org/> .
+
+ex:Orders rr:logicalTable [ rr:tableName "ORDERS" ] ;
+    rr:subject ex:order ;
+    rr:predicateObjectMap [
+        rr:predicate ex:buyer ;
+        rr:objectMap [
+            rr:parentTriplesMap ex:Parties ;
+            rr:joinCondition [ rr:child "BUYER_ID" ; rr:parent "ID" ]
+        ]
+    ], [
+        rr:predicate ex:payer ;
+        rr:objectMap [
+            rr:parentTriplesMap ex:Parties ;
+            rr:joinCondition [ rr:child "PAYER_ID" ; rr:parent "ID" ]
+        ]
+    ], [
+        rr:predicate ex:source ;
+        rr:objectMap [ rr:parentTriplesMap ex:Sources ]
+    ] .
+
+ex:Sources rr:logicalTable [ rr:tableName "ORDERS" ] ;
+    rr:subject ex:sourceSystem .
+
+ex:Parties rr:logicalTable [ rr:tableName "PARTIES" ] ;
+    rr:subject ex:party .
