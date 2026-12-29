@@ -1,0 +1,23 @@
+@prefix rr: <http://www.w3.org/ns/r2rml#> .
+@prefix ex: <http://example.org/> .
+
+ex:Shipments rr:logicalTable [ rr:tableName "SHIPMENTS" ] ;
+    rr:subjectMap [ rr:template "http://example.org/shipment/{TENANT}/{ID}" ] ;
+    rr:predicateObjectMap [
+        rr:predicate ex:origin ;
+        rr:objectMap [ rr:parentTriplesMap ex:Pickup ]
+    ], [
+        rr:predicate ex:destination ;
+        rr:graphMap [ rr:template "http://example.org/graph/{TENANT}" ] ;
+        rr:objectMap [
+            rr:parentTriplesMap ex:Sites ;
+            rr:joinCondition [ rr:child "TENANT" ; rr:parent "TENANT" ],
+                             [ rr:child "DROPOFF" ; rr:parent "ID" ]
+        ]
+    ] .
+
+ex:Pickup rr:logicalTable [ rr:tableName "SHIPMENTS" ] ;
+    rr:subjectMap [ rr:template "http://example.org/site/{TENANT}/{PICKUP}" ] .
+
+ex:Sites rr:logicalTable [ rr:tableName "SITES" ] ;
+    rr:subjectMap [ rr:template "http://example.org/site/{TENANT}/{ID}" ] .
