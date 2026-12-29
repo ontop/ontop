@@ -37,6 +37,7 @@ public class RDF4JTimeoutTest {
 	private static final String uc_create = "src/test/resources/userconstraints/create.sql";
 
 	private Connection sqlConnection;
+	private OntopRepository repository;
 	private RepositoryConnection conn;
 
 	private static final String URL = "jdbc:h2:mem:countries";
@@ -74,23 +75,24 @@ public class RDF4JTimeoutTest {
 				.properties(properties)
 				.build();
 
-		OntopRepository repo = OntopRepository.defaultRepository(configuration);
-		repo.init();
+		repository = OntopRepository.defaultRepository(configuration);
+		repository.init();
 		/*
 		 * Prepare the data connection for querying.
 		 */
-		conn = repo.getConnection();
+		conn = repository.getConnection();
 	}
 
 
 	@After
-	public void tearDown() throws Exception{
-		if (!sqlConnection.isClosed()) {
-			try (java.sql.Statement s = sqlConnection.createStatement()) {
-				s.execute("DROP ALL OBJECTS DELETE FILES");
-			}
-			finally {
-				sqlConnection.close();
+	public void tearDown() throws Exception {
+		try (Connection sql = sqlConnection;
+			OntopRepository repo = repository;
+			RepositoryConnection connection = conn) {
+			if (sql != null && !sql.isClosed()) {
+				try (java.sql.Statement s = sql.createStatement()) {
+					s.execute("DROP ALL OBJECTS DELETE FILES");
+				}
 			}
 		}
 	}

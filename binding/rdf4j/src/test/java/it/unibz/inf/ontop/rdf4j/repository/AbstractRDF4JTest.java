@@ -90,8 +90,16 @@ public class AbstractRDF4JTest {
     }
 
     protected static void release() throws SQLException {
-        REPO_CONNECTION.close();
-        SQL_CONNECTION.close();
+        try (Connection sql = SQL_CONNECTION) {
+            if (REPO_CONNECTION != null) {
+                var repository = REPO_CONNECTION.getRepository();
+                try {
+                    REPO_CONNECTION.close();
+                } finally {
+                    repository.shutDown();
+                }
+            }
+        }
     }
 
     protected int runQueryAndCount(String queryString) {
