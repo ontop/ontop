@@ -206,6 +206,7 @@ public class R2RMLToSQLPPTriplesMapConverter {
 							extractedPredicates.stream(), extractedGraphs.stream())
 					.flatMap(s -> s)
 					.flatMap(ImmutableTerm::getVariableStream)
+					.distinct()
 					.collect(substitutionFactory.toSubstitution(v -> rename(TMP_PREFIX, v)))
 					.injective();
 
@@ -218,6 +219,7 @@ public class R2RMLToSQLPPTriplesMapConverter {
 			sub = Stream.of(Stream.of(extractedSubject), extractedPredicates.stream(), extractedGraphs.stream())
 					.flatMap(s -> s)
 					.flatMap(ImmutableTerm::getVariableStream)
+					.distinct()
 					.collect(substitutionFactory.toSubstitution(v -> rename(CHILD_PREFIX, v)))
 					.injective();
 
