@@ -1813,6 +1813,66 @@ public class NormalizationTest {
         normalizeAndCompare(initialIQ, expectedIQ);
     }
 
+    /**
+     * The condition cannot be evaluated by Ontop, so it must be kept after all the children have been lifted.
+     */
+    @Test
+    public void testJoinConstantChildrenKeepsCondition() {
+        DBConstant name = TERM_FACTORY.getDBStringConstant("Geometry");
+        DBConstant expectedName = TERM_FACTORY.getDBStringConstant("x");
+
+        DistinctVariableOnlyDataAtom projectionAtom = ATOM_FACTORY.getDistinctVariableOnlyDataAtom(ANS1_AR1_PREDICATE, B);
+
+        IQTree child1 = IQ_FACTORY.createUnaryIQTree(
+                IQ_FACTORY.createConstructionNode(ImmutableSet.of(A), SUBSTITUTION_FACTORY.getSubstitution(A, ONE)),
+                IQ_FACTORY.createTrueNode());
+        IQTree child2 = IQ_FACTORY.createValuesNode(ImmutableSet.of(A, B), ImmutableList.of(
+                ImmutableMap.of(A, ONE, B, name),
+                ImmutableMap.of(A, TWO, B, expectedName)));
+
+        IQTree tree = IQ_FACTORY.createUnaryIQTree(
+                IQ_FACTORY.createConstructionNode(ImmutableSet.of(B)),
+                IQ_FACTORY.createNaryIQTree(
+                        IQ_FACTORY.createInnerJoinNode(TERM_FACTORY.getStrictEquality(
+                                TERM_FACTORY.getDBLower(B), expectedName)),
+                        ImmutableList.of(child1, child2)));
+
+        IQTree expectedTree = IQ_FACTORY.createUnaryIQTree(
+                IQ_FACTORY.createConstructionNode(ImmutableSet.of(B), SUBSTITUTION_FACTORY.getSubstitution(B, name)),
+                IQ_FACTORY.createUnaryIQTree(
+                        IQ_FACTORY.createFilterNode(TERM_FACTORY.getStrictEquality(TERM_FACTORY.getDBLower(name), expectedName)),
+                        IQ_FACTORY.createTrueNode()));
+
+        normalizeAndCompare(IQ_FACTORY.createIQ(projectionAtom, tree), IQ_FACTORY.createIQ(projectionAtom, expectedTree));
+    }
+
+    /**
+     * Same as above, but one child remains after the lifting.
+     */
+    @Test
+    public void testJoinConstantChildAndTableKeepsCondition() {
+        DBConstant name = TERM_FACTORY.getDBStringConstant("Geometry");
+        DBConstant expectedName = TERM_FACTORY.getDBStringConstant("x");
+
+        DistinctVariableOnlyDataAtom projectionAtom = ATOM_FACTORY.getDistinctVariableOnlyDataAtom(ANS1_AR1_PREDICATE, C);
+
+        IQTree constantChild = IQ_FACTORY.createUnaryIQTree(
+                IQ_FACTORY.createConstructionNode(ImmutableSet.of(A, B), SUBSTITUTION_FACTORY.getSubstitution(A, ONE, B, name)),
+                IQ_FACTORY.createTrueNode());
+
+        IQTree tree = IQ_FACTORY.createUnaryIQTree(
+                IQ_FACTORY.createConstructionNode(ImmutableSet.of(C)),
+                IQ_FACTORY.createNaryIQTree(
+                        IQ_FACTORY.createInnerJoinNode(TERM_FACTORY.getStrictEquality(TERM_FACTORY.getDBLower(B), expectedName)),
+                        ImmutableList.of(constantChild, createExtensionalDataNode(TABLE1_AR2, ImmutableList.of(A, C)))));
+
+        IQTree expectedTree = IQ_FACTORY.createUnaryIQTree(
+                IQ_FACTORY.createFilterNode(TERM_FACTORY.getStrictEquality(TERM_FACTORY.getDBLower(name), expectedName)),
+                createExtensionalDataNode(TABLE1_AR2, ImmutableList.of(ONE, C)));
+
+        normalizeAndCompare(IQ_FACTORY.createIQ(projectionAtom, tree), IQ_FACTORY.createIQ(projectionAtom, expectedTree));
+    }
+
     @Test
     public void testJoinDistinct1() {
         DistinctVariableOnlyDataAtom projectionAtom = ATOM_FACTORY.getDistinctVariableOnlyDataAtom(ANS1_AR3_PREDICATE, A, B, C);
