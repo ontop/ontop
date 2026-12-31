@@ -208,12 +208,14 @@ public class InnerJoinNormalizerImpl implements InnerJoinNormalizer {
                 ConstructionSubstitutionNormalization normalization = substitutionNormalizer
                         .normalizeSubstitution(bindingLift.getAscendingSubstitution(), subTree.projectedVariables());
 
+                Optional<ImmutableExpression> newJoiningCondition = bindingLift.getCondition()
+                        .map(normalization.getDownRenamingSubstitution()::apply);
+
                 DownPropagation dp = iqTreeTools.createDownPropagation(
                         substitutionFactory.onVariableOrGroundTerms().compose(
                                 normalization.getDownRenamingSubstitution(),
                                 bindingLift.getDescendingSubstitution()),
-                        bindingLift.getCondition()
-                                .map(normalization.getDownRenamingSubstitution()::apply),
+                        newJoiningCondition,
                         NaryIQTreeTools.projectedVariables(provisionalNewChildren),
                         variableGenerator);
 
@@ -221,7 +223,9 @@ public class InnerJoinNormalizerImpl implements InnerJoinNormalizer {
 
                 Optional<ConstructionNode> newParent = normalization.createOptionalConstructionNode();
 
-                return Optional.of(state.lift(newParent, new InnerJoinSubTree(dp.getConstraint(), newChildren)));
+                // NB: the constraint of the down propagation is not used here, as it excludes the ground conjuncts,
+                // e.g. LOWER("A") = "x", which appear when a variable is replaced by a constant
+                return Optional.of(state.lift(newParent, new InnerJoinSubTree(newJoiningCondition, newChildren)));
             }
             catch (DownPropagation.InconsistentDownPropagationException e) {
                 return Optional.of(declareAsEmpty());
@@ -290,7 +294,10 @@ public class InnerJoinNormalizerImpl implements InnerJoinNormalizer {
         private IQTree createJoinOrFilterOrEmptyOrLiftLeft(InnerJoinSubTree subTree) {
             switch (subTree.children().size()) {
                 case 0:
-                    return iqFactory.createTrueNode();
+                    // All the children were single constant tuples, but the condition (now ground) may still be false
+                    return iqTreeTools.unaryIQTreeBuilder()
+                            .append(iqTreeTools.createOptionalFilterNode(subTree.joiningCondition()))
+                            .build(iqFactory.createTrueNode());
                 case 1:
                     return iqTreeTools.unaryIQTreeBuilder()
                             .append(iqTreeTools.createOptionalFilterNode(subTree.joiningCondition()))
